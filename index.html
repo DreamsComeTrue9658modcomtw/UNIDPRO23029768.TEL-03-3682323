@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UNID 驅動器雲端遠端控制面板</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; background-color: #f4f4f4; text-align: center; }
+        .split-info { display: flex; justify-content: space-between; margin: 5px 0; font-size: 24px; }
+        .left-content { text-align: right; width: 45%; }
+        .right-content { text-align: left; width: 55%; }
+        .sub-button-container, .sub-button-container2, .schedule-box { width: 100%; margin-top: 20px; }
+        .sub-button-container button { width: 100%; margin: 10px 0; padding: 10px 20px; font-size: 24px; cursor: pointer; }
+        .sub-button-container2 { display: flex; justify-content: space-between; }
+        .sub-button-container2 button { flex: 1; margin: 10px 5px; padding: 10px 20px; font-size: 24px; cursor: pointer; }
+        .status-box2 { width: 100%; padding: 10px 0px; border: 1px solid #ccc; border-radius: 5px; background-color: #fff; margin: 10px 0; font-size: 24px; }
+        .schedule-box { background: #fff; padding: 15px; border: 1px solid #ccc; border-radius: 5px; font-size: 18px; text-align: left; }
+        .schedule-item { border: 1px dashed #aaa; padding: 10px; margin-bottom: 10px; border-radius: 5px; background: #fafafa; }
+        .schedule-item input[type="time"], .schedule-item select { font-size: 18px; padding: 5px; margin: 5px 0; }
+        .days-group label { margin-right: 8px; font-size: 16px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h1>電動驅動器雲端操控面板</h1>
+    
+    <div class="split-info"><span class="left-content">型號</span><span class="right-content">：UM<span id="model">--</span></span></div>
+    <div class="split-info"><span class="left-content">秒數</span><span class="right-content">：<span id="second">--</span> 秒</span></div>
+    <div class="split-info"><span class="left-content">額定扭力</span><span class="right-content">：<span id="torque">--</span> 牛頓米</span></div>
+    <div class="split-info"><span class="left-content">額定功率</span><span class="right-content">：<span id="power">--</span> 瓦</span></div>
+    <div class="split-info"><span class="left-content">額定電壓</span><span class="right-content">：<span id="voltage">--</span></span></div>
+    <div class="split-info"><span class="left-content">開關模式</span><span class="right-content">：<span id="control">--</span></span></div>
+
+    <div class="sub-button-container2">
+        <button onclick="sendRPC('setClose', 0)"><span id="angel0">0</span>°</button>
+        <button onclick="sendRPC('setStop', 0)">停</button>
+        <button onclick="sendRPC('setOpen', 0)"><span id="angel1">90</span>°</button>
+    </div>
+    <div class="sub-button-container2">
+        <button onclick="sendRPC('setThree', 0)"><span id="angel2">--</span>°</button>
+        <button onclick="sendRPC('setFour', 0)"><span id="angel3">--</span>°</button>
+    </div>
+
+    <div class="schedule-box">
+        <h3>⏰ 智慧定時排程清單 (GitHub 獨立版)</h3>
+        <div id="schedule-list"></div>
+        <button onclick="addScheduleItem()" style="font-size: 18px; padding: 8px 15px; cursor: pointer; background-color: #4CAF50; color: white; border: none; border-radius: 4px;">＋ 新增一組排程</button>
+        <button onclick="saveAllCloudSchedules()" style="font-size: 18px; padding: 8px 15px; cursor: pointer; background-color: #2196F3; color: white; border: none; border-radius: 4px; margin-left: 10px;">💾 儲存所有排程至雲端</button>
+        <p style="font-size: 16px; margin: 10px 0 0 0; color: #555;">狀態：<span id="sched-status" style="color: red; font-weight: bold;">尚未同步</span></p>
+    </div>
+
+    <div class="status-box2"><b>位置：</b><span id="location">--</span>°</div>
+    <div class="status-box2"><b>電流：</b><span id="current">--</span> mA</div>
+    <div class="status-box2">
+      <b>警示狀態：</b><span id="alarmMsg">正常</span>
+      <div style="font-size: 14px; color: #666; margin-top: 8px; line-height: 1.5; text-align: left; padding: 0 15px;">
+        歷史1：<span id="hist0">--</span><br>
+        歷史2：<span id="hist1">--</span><br>
+        歷史3：<span id="hist2">--</span>
+      </div>
+    </div>
+
+    <div class="sub-button-container">
+        <button onclick="sendRPC('setRecontrol', 0)" style="background-color: #ff9800; color: white;">故障重置</button>
+        <button onclick="sendRPC('setLoss', 0)" style="background-color: #2196F3; color: white;">歸回遠端操控 (RS485)</button>
+    </div>
+
+    <script>
+        // 請將此處替換為您的 GAS 部署網址 (Web App URL)
+        const GAS_URL = "https://script.google.com/macros/s/AKfycbwDudZBq9RpBfqDLcN7h6SOfXLwxFhxpuZPfuq6UyyyD0gWOeiaVEDbauY3jltjOsR7/exec"; 
+        let commandBusy = false;
+
+        function callGasAPI(action, payload, callback) {
+            fetch(GAS_URL, {
+                method: "POST",
+                mode: "no-cors", // 避免跨域阻擋
+                headers: { "Content-Type": "text/plain" },
+                body: JSON.stringify({ action: action, payload: payload })
+            }).then(() => {
+                if (callback) callback({ status: "success" });
+            }).catch(err => {
+                alert("通訊失敗: " + err);
+            });
+        }
+
+        // 專門用於需要讀取回傳值的 API (如抓取遙測數據)
+        async function callGasAPIWithResult(action, dataObj) {
+            try {
+                let response = await fetch(GAS_URL, {
+                    method: "POST",
+                    headers: { "Content-Type": "text/plain" },
+                    body: JSON.stringify(Object.assign({ action: action }, dataObj))
+                });
+                return await response.json();
+            } catch (e) {
+                return { status: "error" };
+            }
+        }
+
+        function sendRPC(method, params) {
+            if (commandBusy) return;
+            commandBusy = true;
+            var buttons = document.querySelectorAll('button');
+            buttons.forEach(function(button) { button.disabled = true; });
+
+            callGasAPI("sendRPC", { method: method, params: params }, function() {
+                setTimeout(function() {
+                    commandBusy = false;
+                    buttons.forEach(function(button) { button.disabled = false; });
+                }, 500);
+            });
+        }
+
+        function sendCustomAngle() {
+            let val = parseInt(document.getElementById('go-input').value);
+            if (isNaN(val)) { alert("請輸入有效的數字角度！"); return; }
+            sendRPC('setGo', val);
+        }
+
+        function addScheduleItem(time = "", cmd = "setClose", days = [1,2,3,4,5,6,7]) {
+            let listDiv = document.getElementById('schedule-list');
+            let index = listDiv.children.length + 1;
+            
+            let itemDiv = document.createElement('div');
+            itemDiv.className = 'schedule-item';
+            itemDiv.innerHTML = `
+                <b>排程 #${index}</b> 
+                <button onclick="this.parentElement.remove()" style="float: right; background: #ff4444; color: white; border: none; padding: 2px 8px; cursor: pointer;">刪除</button><br>
+                時間：<input type="time" class="sched-time" value="${time}"><br>
+                動作：
+                <select class="sched-cmd">
+                    <option value="setClose" ${cmd==='setClose'?'selected':''}>關 (0°)</option>
+                    <option value="setOpen" ${cmd==='setOpen'?'selected':''}>開 (90°)</option>
+                    <option value="setThree" ${cmd==='setThree'?'selected':''}>第3段</option>
+                    <option value="setFour" ${cmd==='setFour'?'selected':''}>第4段</option>
+                    <option value="setStop" ${cmd==='setStop'?'selected':''}>停止</option>
+                </select><br>
+                <div class="days-group" style="margin-top: 5px;">
+                    重複：
+                    <label><input type="checkbox" value="1" ${days.includes(1)?'checked':''}>一</label>
+                    <label><input type="checkbox" value="2" ${days.includes(2)?'checked':''}>二</label>
+                    <label><input type="checkbox" value="3" ${days.includes(3)?'checked':''}>三</label>
+                    <label><input type="checkbox" value="4" ${days.includes(4)?'checked':''}>四</label>
+                    <label><input type="checkbox" value="5" ${days.includes(5)?'checked':''}>五</label>
+                    <label><input type="checkbox" value="6" ${days.includes(6)?'checked':''}>六</label>
+                    <label><input type="checkbox" value="7" ${days.includes(7)?'checked':''}>日</label>
+                </div>
+            `;
+            listDiv.appendChild(itemDiv);
+        }
+
+        async function saveAllCloudSchedules() {
+            let items = document.querySelectorAll('.schedule-item');
+            let schedules = [];
+
+            items.forEach(item => {
+                let time = item.querySelector('.sched-time').value;
+                let cmd = item.querySelector('.sched-cmd').value;
+                let checkboxes = item.querySelectorAll('.days-group input[type="checkbox"]:checked');
+                let days = [];
+                checkboxes.forEach(cb => days.push(parseInt(cb.value)));
+
+                if (time && days.length > 0) {
+                    schedules.push({ time: time, cmd: cmd, days: days });
+                }
+            });
+
+            if (schedules.length === 0) {
+                alert("請至少設定一組有效時間並勾選重複星期！");
+                return;
+            }
+
+            let res = await callGasAPIWithResult("saveSchedules", { schedules: schedules });
+            if (res && res.status === "success") {
+                document.getElementById('sched-status').textContent = "已同步至雲端 (" + schedules.length + " 組)";
+                document.getElementById('sched-status').style.color = "green";
+                alert("所有排程已成功儲存至雲端！");
+            } else {
+                alert("儲存失敗");
+            }
+        }
+
+        async function fetchTelemetry() {
+            let res = await callGasAPIWithResult("fetchTelemetry", {});
+            if (res && res.status === "success" && res.data) {
+                var targetData = res.data.client || res.data.shared || res.data;
+                for (let key in targetData) {
+                    let elem = document.getElementById(key);
+                    if (elem) elem.textContent = targetData[key];
+                }
+            }
+        }
+
+        window.onload = function() {
+            addScheduleItem();
+            fetchTelemetry();
+        };
+
+        setInterval(fetchTelemetry, 3000);
+    </script>
+</body>
+</html>
