@@ -39,9 +39,14 @@
         <button onclick="sendRPC('setThree', 0)"><span id="angel2">--</span>°</button>
         <button onclick="sendRPC('setFour', 0)"><span id="angel3">--</span>°</button>
     </div>
+<div class="sub-button-container">
+        <input type="number" id="go-input" placeholder="自訂角度" style="font-size: 24px; padding: 10px; width: 80%; text-align: center;">
+        <button onclick="sendCustomAngle()">前往自訂角度</button>
+    </div>
 
+    
     <div class="schedule-box">
-        <h3>⏰ 智慧定時排程清單 (GitHub 獨立版)</h3>
+        <h3>⏰ 智慧定時排程清單 </h3>
         <div id="schedule-list"></div>
         <button onclick="addScheduleItem()" style="font-size: 18px; padding: 8px 15px; cursor: pointer; background-color: #4CAF50; color: white; border: none; border-radius: 4px;">＋ 新增一組排程</button>
         <button onclick="saveAllCloudSchedules()" style="font-size: 18px; padding: 8px 15px; cursor: pointer; background-color: #2196F3; color: white; border: none; border-radius: 4px; margin-left: 10px;">💾 儲存所有排程至雲端</button>
